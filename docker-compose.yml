@@ -1,15 +1,75 @@
+name: vebproekt
+
 services:
+  # ---------------- Database ----------------
   db:
-    image: postgres:17.4
-    restart: always
+    build: ./db
+    image: vebproekt-db:latest
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: core
-      POSTGRES_PASSWORD: core
-      POSTGRES_DB: evaluation_platform
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - backend-net
+    # No "ports:" - the database is reachable only from the backend over the internal network
+    security_opt:
+      - no-new-privileges:true
+
+  # ---------------- Spring Boot API ----------------
+  backend:
+    build: ./backend
+    image: vebproekt-backend:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+    networks:
+      - backend-net
+      - frontend-net
+    # Not published either - only nginx (frontend) talks to it
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # ---------------- React app served by nginx ----------------
+  frontend:
+    build: ./frontend
+    image: vebproekt-frontend:latest
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
     ports:
-      - 15432:5432
+      - "${FRONTEND_PORT:-3000}:8080"   # the only port exposed to the host
+    networks:
+      - frontend-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  frontend-net:
+  backend-net:
+    internal: true   # no outbound internet access for the database tier
+
 volumes:
   pgdata:
