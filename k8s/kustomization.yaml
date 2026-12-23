@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vebproekt
+
+# The db-credentials Secret is intentionally NOT listed here (it must not live in git);
+# deploy.sh creates it. See db-secret.example.yaml for its shape.
+resources:
+  - namespace.yaml
+  - db-configmap.yaml
+  - db-statefulset.yaml
+  - backend-configmap.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - network-policies.yaml
+
+# Change the tag here (e.g. to a commit SHA pushed by CI) to roll out a specific version
+images:
+  - name: ghcr.io/kirilstefanovski226037/vebproekt-db
+    newTag: latest
+  - name: ghcr.io/kirilstefanovski226037/vebproekt-backend
+    newTag: latest
+  - name: ghcr.io/kirilstefanovski226037/vebproekt-frontend
+    newTag: latest

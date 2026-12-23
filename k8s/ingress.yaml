@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vebproekt
+  namespace: vebproekt
+  labels:
+    app.kubernetes.io/part-of: vebproekt
+spec:
+  ingressClassName: traefik      # built into k3s / k3d
+  rules:
+    # *.localhost always resolves to 127.0.0.1, so no /etc/hosts change is needed
+    - host: vebproekt.localhost
+      http:
+        paths:
+          # Everything goes to nginx: it serves the React app and proxies /api to the backend
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

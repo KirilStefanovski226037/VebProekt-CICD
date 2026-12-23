@@ -2,7 +2,7 @@
 
 **Course:** Continuous Integration and Continuous Delivery (CI/CD)
 **Original project:** [TheeOliver/VebProekt](https://github.com/TheeOliver/VebProekt)
-**This repository:** a private fork. It adds security fixes, Dockerfiles for every component and a Docker Compose setup.
+**This repository:** https://github.com/KirilStefanovski226037/VebProekt-CICD (public). It adds security fixes, Dockerfiles for every component, a Docker Compose setup, a GitHub Actions CI/CD pipeline and Kubernetes manifests.
 
 ---
 
@@ -108,6 +108,8 @@ The app has three parts:
 ├── db/                      PostgreSQL image
 │   ├── Dockerfile
 │   └── initdb/01-create-app-user.sh
+├── k8s/                     Kubernetes manifests + cluster-setup.sh / deploy.sh
+├── .github/workflows/       GitHub Actions CI/CD pipeline
 ├── docker-compose.yml       orchestration of all three services
 ├── .env.example             template for secrets/configuration (copy to .env)
 └── DOCUMENTATION.md         this file
@@ -293,10 +295,88 @@ Checks performed against `http://localhost:3000`:
 
 ---
 
-## 9. How this fits into CI/CD / next steps
+## 9. CI/CD pipeline (GitHub Actions)
 
-With every component containerized, a CI/CD pipeline (for example GitHub Actions) only has to automate these same commands:
+File: `.github/workflows/ci-cd.yml`. It runs on every push and pull request to `main`, on version tags (`v*`) and on manual dispatch.
 
-1. **CI, on every push or pull request:** build the backend with Maven and run the tests against a PostgreSQL service container. Build the frontend with `npm ci && npm run build` and run `npm audit`. Build all three Docker images and scan them (e.g. Trivy).
-2. **CD, on merge to `main`:** tag the images with the commit SHA and push them to a registry (GitHub Container Registry / Docker Hub). Deploy them with `docker compose pull && docker compose up -d` on a server, or with Kubernetes manifests that mirror the compose file.
-3. **Further hardening:** add authentication (Spring Security), move secrets from `.env` to Docker/Kubernetes secrets, add TLS termination in nginx, and replace `ddl-auto=update` with versioned migrations (Flyway).
+```
+backend ─┐
+         ├─► compose-smoke-test ─► k8s-deploy-test ─► publish (db, backend, frontend) ─► ghcr.io
+frontend ┘
+```
+
+| Job | What it does |
+|-----|--------------|
+| `backend` | Java 21 and Maven (cached). Runs `./mvnw verify` against a **PostgreSQL service container**: the web-layer unit tests for validation and authorization rules, plus the Spring context test. |
+| `frontend` | Node 22, `npm ci`, **`npm audit --audit-level=high`** (the build fails if a high or critical vulnerability is introduced), then `npm run build`. |
+| `compose-smoke-test` | Generates throw-away passwords, runs `docker compose up --build --wait`, then end-to-end `curl` checks through nginx (UI, API, 403 on deleting a default metric, 404 on the actuator). |
+| `k8s-deploy-test` | Creates a temporary **k3d** cluster on the runner, loads the freshly built images, deploys the real manifests from `k8s/` with `deploy.sh` and tests the app **through the Ingress**. A broken manifest fails the pipeline. |
+| `publish` | A matrix over `db`, `backend` and `frontend`. Logs in to **GitHub Container Registry** with the built-in `GITHUB_TOKEN` and pushes `ghcr.io/kirilstefanovski226037/vebproekt-<component>`. Runs only on pushes, never for pull requests, and only after all tests pass. |
+
+**Image tags:** `latest` (main branch), `sha-<short commit>` (every build, for exact rollbacks), and `1.2.3` / `1.2` for git tags `v1.2.3`.
+
+**Pipeline security:**
+* `permissions: contents: read` by default. Only `publish` gets `packages: write`.
+* All third-party actions are **pinned to full commit SHAs**, so a re-pointed tag can't inject code.
+* No long-lived registry passwords: `GITHUB_TOKEN` is short-lived and scoped to the run.
+* Images are built with **SBOM and provenance attestations**.
+* The BuildKit layer cache (`type=gha`) keeps rebuilds fast.
+
+---
+
+## 10. Kubernetes
+
+The manifests live in `k8s/` and are tied together with **Kustomize** (`kubectl apply -k k8s/`). Everything is deployed into a dedicated namespace, **`vebproekt`**.
+
+| File | Kind(s) | Notes |
+|------|---------|-------|
+| `namespace.yaml` | Namespace | `vebproekt` |
+| `db-configmap.yaml` | ConfigMap `db-config` | DB name, `PGDATA` sub-directory |
+| `db-secret.example.yaml` | Secret `db-credentials` (template) | Superuser and app user/passwords. The real Secret is created by `deploy.sh`, from `.env` or with random passwords, so no password is ever committed. |
+| `db-statefulset.yaml` | **StatefulSet** `db` + headless Service `db` | 1 replica with a `volumeClaimTemplate` (1 Gi PVC, so data survives pod restarts). `pg_isready` probes. Runs as uid 70, non-root. |
+| `backend-configmap.yaml` | ConfigMap `backend-config` | Spring profile, DB host/port/name, CORS origin, JVM options |
+| `backend.yaml` | **Deployment** + **Service** `backend` (ClusterIP :8080) | DB user/password injected from the Secret with `secretKeyRef`. Startup, readiness and liveness probes use Spring's `/actuator/health/{liveness,readiness}`. Zero-downtime rolling update (`maxUnavailable: 0`). |
+| `frontend.yaml` | **Deployment** (2 replicas) + **Service** `frontend` (ClusterIP :80) | nginx serves the app and proxies `/api` to the `backend` Service |
+| `ingress.yaml` | **Ingress** `vebproekt` | Class `traefik` (built into k3s). Host `vebproekt.localhost` → `frontend` Service |
+| `network-policies.yaml` | NetworkPolicy ×2 | Only backend pods may reach the DB on 5432. Only frontend pods may reach the backend on 8080. |
+| `kustomization.yaml` | Kustomization | Lists the resources and pins the image tags (e.g. to a CI `sha-…` tag) |
+
+Every pod runs with `runAsNonRoot`, the `RuntimeDefault` seccomp profile, `allowPrivilegeEscalation: false`, all capabilities dropped and a read-only root filesystem (frontend and backend), and has CPU/memory requests and limits. Service-account tokens aren't mounted where they aren't needed.
+
+### Running it locally
+
+```bash
+cd k8s
+./cluster-setup.sh             # k3d cluster "vebproekt", ingress on localhost:8081
+#   IMPORT_LOCAL=1 ./cluster-setup.sh  -> use the images built by `docker compose build`
+./deploy.sh                    # creates the Secret, applies everything, waits for rollouts
+# open http://vebproekt.localhost:8081
+```
+
+Without `IMPORT_LOCAL`, the cluster pulls the images that CI pushed to `ghcr.io`.
+
+### Demonstration (results)
+
+```
+$ kubectl -n vebproekt get pods,svc,ingress,pvc
+pod/backend-69f7476cf4-lplcj   1/1  Running
+pod/db-0                       1/1  Running
+pod/frontend-94ff8fb6d-lf8ss   1/1  Running
+pod/frontend-94ff8fb6d-sk69n   1/1  Running
+service/backend    ClusterIP  10.43.154.156  8080/TCP
+service/db         ClusterIP  None           5432/TCP
+service/frontend   ClusterIP  10.43.32.126   80/TCP
+ingress/vebproekt  traefik    vebproekt.localhost  80
+persistentvolumeclaim/data-db-0  Bound  1Gi  RWO  local-path
+```
+
+* Through the Ingress, the UI returns 200 and `/api/configuration` returns the seeded configurations. Creating metrics and workspaces works.
+* After `kubectl delete pod db-0`, the StatefulSet re-creates the pod, it re-attaches the same PVC, and the workspace created earlier is still there.
+* NetworkPolicies: from a frontend pod, `db:5432` is **blocked**, while `backend:8080` is reachable.
+
+---
+
+## 11. Next steps
+
+* **Continuous deployment to a real environment:** point the `kustomization.yaml` image tags at the `sha-…` tag that CI pushed and let **Argo CD** sync the `k8s/` folder into a cloud cluster (GitOps). Alternatively, add a deploy job that uses a kubeconfig stored as a GitHub secret.
+* Add authentication (Spring Security), TLS on the Ingress (cert-manager), image vulnerability scanning in CI, and Flyway migrations instead of `ddl-auto=update`.

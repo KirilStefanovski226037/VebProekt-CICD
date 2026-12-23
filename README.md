@@ -8,6 +8,10 @@ docker compose up -d --build
 # open http://localhost:3000
 ```
 
-See **[DOCUMENTATION.md](DOCUMENTATION.md)** for the full write-up: project overview, technologies, architecture, the security fixes, how each component was dockerized, and the Compose setup.
+Kubernetes: `cd k8s && ./cluster-setup.sh && ./deploy.sh`, then open http://vebproekt.localhost:8081
+
+CI/CD: GitHub Actions (`.github/workflows/ci-cd.yml`) tests everything and pushes the images to `ghcr.io/kirilstefanovski226037/vebproekt-{db,backend,frontend}`.
+
+See **[DOCUMENTATION.md](DOCUMENTATION.md)** for the full write-up.
 
 Forked from [TheeOliver/VebProekt](https://github.com/TheeOliver/VebProekt).
