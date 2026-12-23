@@ -20,5 +20,5 @@ COPY --from=build /app/build /usr/share/nginx/html
 # nginx-unprivileged runs as uid 101 and listens on 8080 (no root needed for port 80)
 EXPOSE 8080
 
-HEALTHCHECK --interval=15s --timeout=3s --retries=3 \
-  CMD wget -qO- http://localhost:8080/healthz || exit 1
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
