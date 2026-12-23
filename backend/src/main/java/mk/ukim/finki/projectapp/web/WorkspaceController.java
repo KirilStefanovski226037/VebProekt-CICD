@@ -6,7 +6,9 @@ import mk.ukim.finki.projectapp.model.Workspace;
 import mk.ukim.finki.projectapp.service.MetricService;
 import mk.ukim.finki.projectapp.service.WorkspaceMetricService;
 import mk.ukim.finki.projectapp.service.WorkspaceService;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -36,8 +38,9 @@ public class WorkspaceController {
     }
 
     @PostMapping
-    public ResponseEntity<?> createWorkspace(@RequestBody WorkspacePayload payload) {
-        String name = payload.getWorkspaceName();
+    @Transactional // all-or-nothing: no half-created workspaces on invalid metric ids
+    public ResponseEntity<Void> createWorkspace(@Valid @RequestBody WorkspacePayload payload) {
+        String name = payload.getWorkspaceName().trim();
         List<Long> ids = payload.getIds();
         List<String> types = payload.getTypes();
         List<Integer> positions = payload.getPositions();
@@ -54,9 +57,10 @@ public class WorkspaceController {
     }
 
     @PostMapping("/delete/{id}")
-    public Workspace deleteWorkspace(@PathVariable Long id) {
+    public WorkspaceDTO deleteWorkspace(@PathVariable Long id) {
         workspaceMetricService.deleteByWorkspace(workspaceService.findById(id));
-        return workspaceService.deleteById(id);
+        Workspace deleted = workspaceService.deleteById(id);
+        return new WorkspaceDTO(deleted.getId(), deleted.getName());
     }
 
 }

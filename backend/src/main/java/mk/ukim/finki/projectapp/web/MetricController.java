@@ -4,6 +4,8 @@ import mk.ukim.finki.projectapp.dto.MetricDTO;
 import mk.ukim.finki.projectapp.dto.MetricRequest;
 import mk.ukim.finki.projectapp.model.Metric;
 import mk.ukim.finki.projectapp.model.MetricType;
+import jakarta.validation.Valid;
+import mk.ukim.finki.projectapp.model.exceptions.ForbiddenOperationException;
 import mk.ukim.finki.projectapp.service.MetricService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -26,14 +28,20 @@ public class MetricController {
     }
 
     @PostMapping
-    public ResponseEntity<?> createMetric(@RequestBody MetricRequest request) {
-        String name = request.getName();
+    public ResponseEntity<MetricDTO> createMetric(@Valid @RequestBody MetricRequest request) {
+        String name = request.getName().trim();
         Metric newMetric = metricService.create(name, MetricType.Custom);
-        return ResponseEntity.ok(newMetric);
+        return ResponseEntity.ok(new MetricDTO(newMetric.getId(), newMetric.getName(), newMetric.getType().toString()));
     }
 
     @PostMapping("/delete/{id}")
-    public ResponseEntity<?> deleteMetric(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteMetric(@PathVariable Long id) {
+        // Built-in (Default) metrics are referenced by the predefined configurations
+        // and must not be deletable through the public API.
+        Metric metric = metricService.findMetricById(id);
+        if (metric.getType() != MetricType.Custom) {
+            throw new ForbiddenOperationException("Default metrics cannot be deleted");
+        }
         metricService.deleteById(id);
         return ResponseEntity.ok().build();
     }

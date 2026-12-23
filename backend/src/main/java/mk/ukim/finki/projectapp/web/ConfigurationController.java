@@ -7,11 +7,15 @@ import mk.ukim.finki.projectapp.model.Configur;
 import mk.ukim.finki.projectapp.model.Metric;
 import mk.ukim.finki.projectapp.service.ConfigurationMetricService;
 import mk.ukim.finki.projectapp.service.ConfigurationService;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
+@Validated
 @RequestMapping("/configuration")
 public class ConfigurationController {
 
@@ -29,8 +33,9 @@ public class ConfigurationController {
     }
 
     @PostMapping
-    public Configur createConfiguration(String name) {
-        return configurationService.create(name);
+    public ConfigurationDTO createConfiguration(@RequestParam @NotBlank @Size(max = 100) String name) {
+        Configur created = configurationService.create(name.trim());
+        return new ConfigurationDTO(created.getId(), created.getName());
     }
 
     @GetMapping("/metric/{id}")
