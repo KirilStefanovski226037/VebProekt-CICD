@@ -3,6 +3,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import MetricOrderPopup from "../components/MetricOrderPopup";
 import MetricList from "../components/MetricList";
 import MetricPreviewPopup from "../components/MetricPreviewPopup";
+import { API_URL } from "../config";
 
 
 
@@ -12,21 +13,21 @@ export default function WorkspacePage() {
     const [metrics, setMetrics] = useState([])
 
     useEffect(() => {
-        fetch('http://localhost:8080/workspace')
+        fetch(`${API_URL}/workspace`)
             .then(res => res.json())
             .then(data => setWorkspaces(data))
             .catch(err => console.error('Error fetching workspaces:', err));
     }, []);
 
     useEffect(() => {
-        fetch('http://localhost:8080/configuration')
+        fetch(`${API_URL}/configuration`)
             .then(res => res.json())
             .then(data => setConfigurations(data))
             .catch(err => console.error('Error fetching configurations:', err));
     }, []);
 
     useEffect(() => {
-        fetch('http://localhost:8080/metric')
+        fetch(`${API_URL}/metric`)
             .then(res => res.json())
             .then(data => setMetrics(data))
             .catch(err => console.error('Error fetching configurations:', err));
@@ -38,9 +39,9 @@ export default function WorkspacePage() {
 
         let endpoint = "";
         if (selectId === "configuration") {
-            endpoint = `http://localhost:8080/configuration/metric/${selectedValue}`;
+            endpoint = `${API_URL}/configuration/metric/${selectedValue}`;
         } else if (selectId === "workspace") {
-            endpoint = `http://localhost:8080/workspace/metric/${selectedValue}`;
+            endpoint = `${API_URL}/workspace/metric/${selectedValue}`;
         }
 
         try {
@@ -142,7 +143,7 @@ export default function WorkspacePage() {
         };
 
         try {
-            const response = await fetch("http://localhost:8080/workspace", {
+            const response = await fetch(`${API_URL}/workspace`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -167,7 +168,7 @@ export default function WorkspacePage() {
         if (!name.trim()) return alert("Metric name cannot be empty.");
 
         try {
-            const response = await fetch("http://localhost:8080/metric", {
+            const response = await fetch(`${API_URL}/metric`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name })
@@ -187,7 +188,7 @@ export default function WorkspacePage() {
 
     const deleteMetric = async (id) => {
         try {
-            const response = await fetch(`http://localhost:8080/metric/delete/${id}`, {
+            const response = await fetch(`${API_URL}/metric/delete/${id}`, {
                 method: "POST"
             });
             if (response.ok) {
