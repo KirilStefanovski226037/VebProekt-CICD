@@ -15,3 +15,5 @@ CI/CD: GitHub Actions (`.github/workflows/ci-cd.yml`) tests everything and pushe
 See **[DOCUMENTATION.md](DOCUMENTATION.md)** for the full write-up.
 
 Forked from [TheeOliver/VebProekt](https://github.com/TheeOliver/VebProekt).
+
+Elaborat (Macedonian, PDF): [docs/elaborat/elaborat.pdf](docs/elaborat/elaborat.pdf). Rebuild it from `elaborat.html` with `docs/elaborat/build-pdf.sh`.
